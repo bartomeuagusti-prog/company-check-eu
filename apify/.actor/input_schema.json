@@ -1,0 +1,11 @@
+{
+  "title": "EU Company Check input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "companies": { "title": "Companies", "type": "array", "editor": "json", "description": "List of {country, id | vat | name}. Example: [{\"country\":\"NO\",\"id\":\"923609016\"},{\"vat\":\"BE0403170701\"}]", "prefill": [{ "country": "NO", "id": "923609016" }, { "country": "FI", "id": "0112038-9" }, { "vat": "BE0403170701" }] },
+    "officers": { "title": "Include officers", "type": "boolean", "description": "Personal data: only enable for a lawful purpose (KYB/AML).", "default": false },
+    "apiKey": { "title": "Company Check EU API key", "type": "string", "isSecret": true, "editor": "textfield", "description": "Optional. Leave empty to use the operator key configured on the Actor (COMPANY_CHECK_API_KEY env var)." }
+  },
+  "required": ["companies"]
+}

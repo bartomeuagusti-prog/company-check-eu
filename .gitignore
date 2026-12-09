@@ -1,0 +1,8 @@
+node_modules/
+.secrets/
+.wrangler/
+.dev.vars
+apify/node_modules/
+samples/
+apify/storage/
+gtm/

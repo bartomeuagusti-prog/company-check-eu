@@ -1,0 +1,11 @@
+{
+  "actorSpecification": 1,
+  "name": "eu-company-check",
+  "title": "EU Company Check: registry + VAT (VIES) + Peppol",
+  "description": "Verify European companies in bulk: official registry record (FR, NO, FI, CZ, PL), EU VAT validity via VIES and Peppol e-invoicing reachability, one normalised row per company.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "input": "./input_schema.json",
+  "dockerfile": "./Dockerfile",
+  "storages": { "dataset": { "actorSpecification": 1, "views": { "overview": { "title": "Overview", "transformation": { "fields": ["input_country", "input_id", "input_vat", "name", "status", "vat_valid", "peppol_registered", "can_receive_peppol_invoices", "error"] }, "display": { "component": "table" } } } } }
+}

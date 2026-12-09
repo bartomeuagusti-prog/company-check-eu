@@ -1,0 +1,15 @@
+name = "company-check-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "KV"
+id = "1f60ef0d53884c4d9905d951183cfc74"
+
+[observability]
+enabled = true
+
+# Secrets (wrangler secret put): ADMIN_TOKEN (set), CH_API_KEY (pending: needs a Companies House developer account),
+# INSEE_API_KEY (pending: free key from portail-api.insee.fr, FR fallback when recherche-entreprises throttles Cloudflare),
+# RAPIDAPI_PROXY_SECRET (only when listed on a marketplace)

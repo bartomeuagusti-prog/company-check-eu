@@ -1,0 +1,17 @@
+{
+  "name": "company-check-api",
+  "version": "0.1.0",
+  "private": true,
+  "repository": "github:bartomeuagusti-prog/company-check-eu",
+  "homepage": "https://company-check-api.mute-bush-e248.workers.dev",
+  "type": "module",
+  "description": "European B2B company check: official registry record + EU VAT (VIES) + Peppol e-invoicing reachability in one call",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "smoke": "node scripts/smoke.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "license": "MIT",
+  "devDependencies": { "wrangler": "^4.172.0" }
+}

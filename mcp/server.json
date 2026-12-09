@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.bartomeuagusti-prog/company-check-eu",
+  "title": "Company Check EU",
+  "description": "Verify EU companies: official registry record, VIES VAT validity and Peppol e-invoice reachability.",
+  "version": "0.1.0",
+  "websiteUrl": "https://company-check-api.mute-bush-e248.workers.dev/",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://company-check-api.mute-bush-e248.workers.dev/mcp",
+      "headers": [
+        {
+          "name": "X-API-Key",
+          "description": "Your Company Check EU API key (free at https://company-check-api.mute-bush-e248.workers.dev/#get-key). Optional: without it the demo tier applies.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
