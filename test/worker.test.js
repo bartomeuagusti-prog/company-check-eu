@@ -44,6 +44,7 @@ test('free key lifecycle, quota header, waitlist, privacy request, admin', async
   assert.equal((await call('/v1/privacy-request', { method: 'POST', body: JSON.stringify({ email: 'p@b.co', type: 'objection' }) })).status, 201);
   assert.equal((await call('/v1/keys', { method: 'DELETE', headers: { 'x-api-key': api_key } })).status, 200);
   assert.equal((await call('/admin/stats')).status, 401);
+  assert.equal((await call('/admin/stats', { headers: { authorization: 'Bearer wrong' } })).status, 401);
   const st = await (await call('/admin/stats', { headers: { authorization: 'Bearer adm' } })).json();
   assert.equal(st.waitlist, 1); assert.equal(st.privacy_requests, 1);
   assert.equal((await call('/v1/peppol?participant=0192:923609016', { headers: { 'x-rapidapi-proxy-secret': 'rps' } })).status, 200);
@@ -62,4 +63,25 @@ test('MCP: initialize, tools/list, tools/call, notification, errors', async () =
   assert.equal(bad.result.isError, true); assert.match(bad.result.content[0].text, /invalid_api_key/);
   assert.equal((await rpc({ jsonrpc: '2.0', id: 6, method: 'nope' })).status, 200);
   assert.equal((await call('/mcp')).status, 405);
+});
+test('security headers on HTML, JSON and MCP without dropping CORS', async () => {
+  const html = await call('/');
+  assert.equal(html.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
+  assert.equal(html.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(html.headers.get('x-frame-options'), 'DENY');
+  assert.equal(html.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.match(html.headers.get('permissions-policy') || '', /camera=\(\)/);
+  assert.match(html.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+  const api = await call('/health');
+  assert.equal(api.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(api.headers.get('access-control-allow-origin'), '*');
+  assert.equal(api.headers.get('content-security-policy'), null);
+  const preflight = await call('/mcp', { method: 'OPTIONS' });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+  assert.equal(preflight.headers.get('x-frame-options'), 'DENY');
+  const mcp = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+  assert.equal(mcp.status, 200);
+  assert.equal(mcp.headers.get('access-control-allow-origin'), '*');
+  assert.equal(mcp.headers.get('x-content-type-options'), 'nosniff');
 });

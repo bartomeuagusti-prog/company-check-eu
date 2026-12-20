@@ -7,9 +7,39 @@ import { LEGAL_PATHS } from './legal.js';
 import { handleRpc } from './mcp.js';
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, x-api-key, authorization, mcp-protocol-version, mcp-session-id', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-expose-headers': 'x-plan, x-quota-remaining, x-cache' };
+const SECURITY_HEADERS = {
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+};
+// HTML uses inline <style>, style="", JSON-LD and form scripts; connect-src covers same-origin key/waitlist fetch.
+const HTML_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body, null, 2), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...CORS, ...extra } });
 const html = (body) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } });
 const err = (status, code, message, extra = {}) => json({ error: { code, message } }, status, extra);
+
+function withSecurityHeaders(res) {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
+  if ((headers.get('content-type') || '').includes('text/html') && !headers.has('content-security-policy')) headers.set('content-security-policy', HTML_CSP);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+// Hash first so comparison is over fixed-length digests (portable: Node tests lack crypto.subtle.timingSafeEqual).
+async function timingSafeEqual(a, b) {
+  const enc = new TextEncoder();
+  const [left, right] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(String(a ?? ''))),
+    crypto.subtle.digest('SHA-256', enc.encode(String(b ?? ''))),
+  ]);
+  const x = new Uint8Array(left); const y = new Uint8Array(right);
+  if (typeof crypto.subtle.timingSafeEqual === 'function') return crypto.subtle.timingSafeEqual(x, y);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
 
 async function sha256(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
 function newKey() { const b = crypto.getRandomValues(new Uint8Array(24)); return 'cck_' + [...b].map((x) => x.toString(16).padStart(2, '0')).join(''); }
@@ -97,7 +127,7 @@ async function privacyRequest(req, env) {
 }
 async function admin(req, env, url) {
   const tok = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!env.ADMIN_TOKEN || tok !== env.ADMIN_TOKEN) return err(401, 'unauthorized', 'Admin token required.');
+  if (!env.ADMIN_TOKEN || !(await timingSafeEqual(tok, env.ADMIN_TOKEN))) return err(401, 'unauthorized', 'Admin token required.');
   if (url.pathname === '/admin/keys' && req.method === 'POST') {
     const b = (await readJson(req)) || {};
     if (!PLANS[b.plan] || ['demo', 'rapidapi'].includes(b.plan)) return err(400, 'invalid_plan', 'plan must be free, starter, pro or business');
@@ -135,44 +165,48 @@ async function mcp(req, env, ctx, url) {
 
 export default {
   async fetch(req, env, ctx) {
-    const url = new URL(req.url); const base = `${url.protocol}//${url.host}`;
-    const p = url.pathname.replace(/\/+$/, '') || '/';
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    try {
-      if (p === '/' || p === '/es' || p === '/ca') return html(landing(p === '/' ? 'en' : p.slice(1), base));
-      if (p === '/docs') return html(docsPage(base));
-      if (LEGAL_PATHS.includes(p)) { const [, a, b] = p.split('/'); const lang = b ? a : 'en'; return html(legalPage(lang, b || a, base)); }
-      if (p === '/openapi.json') return json(openapi(base));
-      if (p === '/.well-known/mcp/server.json' || p === '/server.json') return json((await import('./serverjson.js')).serverJson(base));
-      if (p === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nSitemap: ${base}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
-      if (p === '/sitemap.xml') return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/es', '/ca', '/docs', ...LEGAL_PATHS].map((x) => `<url><loc>${base}${x}</loc></url>`).join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } });
-      if (p === '/health') return json({ status: 'ok', version: VERSION, time: new Date().toISOString() });
-      if (p === '/mcp') return await mcp(req, env, ctx, url);
-      if (p === '/v1/countries') return json(C.countries(env));
-      if (p === '/v1/keys' && req.method === 'POST') return await createKey(req, env);
-      if (p === '/v1/waitlist' && req.method === 'POST') return await waitlist(req, env);
-      if (p === '/v1/privacy-request' && req.method === 'POST') return await privacyRequest(req, env);
-      if (p.startsWith('/admin/')) return await admin(req, env, url);
-      const fn = ROUTES[p];
-      if (!fn && p !== '/v1/usage' && !(p === '/v1/keys' && req.method === 'DELETE')) return err(404, 'not_found', `No route ${p}. See ${base}/docs`);
-      if (fn && req.method !== 'GET') return err(405, 'method_not_allowed', 'Use GET.');
-      const auth = await authenticate(req, env, ctx, url);
-      if (auth.error) return auth.error;
-      if (p === '/v1/usage') return json({ plan: auth.planId, monthly_quota: auth.plan.monthly, used_this_month_approx: auth.used ?? null, per_minute: auth.plan.perMinute });
-      if (p === '/v1/keys') {
-        if (!auth.rec) return err(400, 'not_deletable', 'Only personal keys can be deleted.');
-        await env.KV.delete(`key:${auth.id}`); keyCache.delete(auth.id);
-        return json({ ok: true, message: 'Your key and the e-mail stored with it were deleted.' });
-      }
-      const result = await fn(Object.fromEntries(url.searchParams), env, ctx);
-      const headers = { 'x-plan': auth.planId };
-      if (result && result.cache) headers['x-cache'] = result.cache;
-      if (auth.plan.monthly) headers['x-quota-remaining'] = String(Math.max(0, auth.plan.monthly - (auth.used || 0)));
-      return json(result, 200, headers);
-    } catch (e) {
-      if (e instanceof ApiError) return err(e.status, e.code, e.message, e.extra || {});
-      console.error(e);
-      return err(500, 'internal_error', 'Unexpected error.');
-    }
+    return withSecurityHeaders(await handleRequest(req, env, ctx));
   },
 };
+
+async function handleRequest(req, env, ctx) {
+  const url = new URL(req.url); const base = `${url.protocol}//${url.host}`;
+  const p = url.pathname.replace(/\/+$/, '') || '/';
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  try {
+    if (p === '/' || p === '/es' || p === '/ca') return html(landing(p === '/' ? 'en' : p.slice(1), base));
+    if (p === '/docs') return html(docsPage(base));
+    if (LEGAL_PATHS.includes(p)) { const [, a, b] = p.split('/'); const lang = b ? a : 'en'; return html(legalPage(lang, b || a, base)); }
+    if (p === '/openapi.json') return json(openapi(base));
+    if (p === '/.well-known/mcp/server.json' || p === '/server.json') return json((await import('./serverjson.js')).serverJson(base));
+    if (p === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nSitemap: ${base}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
+    if (p === '/sitemap.xml') return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/es', '/ca', '/docs', ...LEGAL_PATHS].map((x) => `<url><loc>${base}${x}</loc></url>`).join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } });
+    if (p === '/health') return json({ status: 'ok', version: VERSION, time: new Date().toISOString() });
+    if (p === '/mcp') return await mcp(req, env, ctx, url);
+    if (p === '/v1/countries') return json(C.countries(env));
+    if (p === '/v1/keys' && req.method === 'POST') return await createKey(req, env);
+    if (p === '/v1/waitlist' && req.method === 'POST') return await waitlist(req, env);
+    if (p === '/v1/privacy-request' && req.method === 'POST') return await privacyRequest(req, env);
+    if (p.startsWith('/admin/')) return await admin(req, env, url);
+    const fn = ROUTES[p];
+    if (!fn && p !== '/v1/usage' && !(p === '/v1/keys' && req.method === 'DELETE')) return err(404, 'not_found', `No route ${p}. See ${base}/docs`);
+    if (fn && req.method !== 'GET') return err(405, 'method_not_allowed', 'Use GET.');
+    const auth = await authenticate(req, env, ctx, url);
+    if (auth.error) return auth.error;
+    if (p === '/v1/usage') return json({ plan: auth.planId, monthly_quota: auth.plan.monthly, used_this_month_approx: auth.used ?? null, per_minute: auth.plan.perMinute });
+    if (p === '/v1/keys') {
+      if (!auth.rec) return err(400, 'not_deletable', 'Only personal keys can be deleted.');
+      await env.KV.delete(`key:${auth.id}`); keyCache.delete(auth.id);
+      return json({ ok: true, message: 'Your key and the e-mail stored with it were deleted.' });
+    }
+    const result = await fn(Object.fromEntries(url.searchParams), env, ctx);
+    const headers = { 'x-plan': auth.planId };
+    if (result && result.cache) headers['x-cache'] = result.cache;
+    if (auth.plan.monthly) headers['x-quota-remaining'] = String(Math.max(0, auth.plan.monthly - (auth.used || 0)));
+    return json(result, 200, headers);
+  } catch (e) {
+    if (e instanceof ApiError) return err(e.status, e.code, e.message, e.extra || {});
+    console.error(e);
+    return err(500, 'internal_error', 'Unexpected error.');
+  }
+}
